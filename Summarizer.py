@@ -1,9 +1,36 @@
-from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
+"""
+Summarizer.py — Text Summarization via distilBART with Dynamic Memory Conservation.
+Lazy-loads weights via ModelManager to ensure low-RAM systems never OOM.
+"""
 
-# 1. Load the model and tokenizer globally (You did this perfectly!)
+from transformers import AutoTokenizer, AutoModelForSeq2SeqLM
+from ModelManager import ModelManager
+
 model_name = "sshleifer/distilbart-cnn-12-6"
-tokenizer = AutoTokenizer.from_pretrained(model_name)
-model = AutoModelForSeq2SeqLM.from_pretrained(model_name)
+
+def _get_model_and_tokenizer():
+    m, t = ModelManager.get_model("seq2seq")
+    if m and t:
+        return m, t
+
+    # In low-spec mode, unload conflicting models (chat) to free RAM/VRAM
+    ModelManager.prepare_for_model("seq2seq")
+    dtype = ModelManager.get_torch_dtype()
+
+    print(f"[Summarizer] Loading seq2seq model '{model_name}' (dtype={dtype})...")
+    t = AutoTokenizer.from_pretrained(model_name)
+    m = AutoModelForSeq2SeqLM.from_pretrained(model_name, torch_dtype=dtype, low_cpu_mem_usage=True)
+    
+    # Move model to GPU if available
+    device = ModelManager.get_device()
+    try:
+        m.to(device)
+    except Exception:
+        pass
+
+    ModelManager.register_model("seq2seq", m, t)
+    return m, t
+
 
 def summarize_text(text, target_length=150):
     """
@@ -14,8 +41,15 @@ def summarize_text(text, target_length=150):
     if len(text.split()) < 30:
         return text.strip()
 
+    model, tokenizer = _get_model_and_tokenizer()
+    device = ModelManager.get_device()
+
     # Convert the text into tokens (truncate to the model's max context window)
     inputs = tokenizer(text, return_tensors="pt", max_length=1024, truncation=True)
+    try:
+        inputs = {k: v.to(device) for k, v in inputs.items()}
+    except Exception:
+        pass
     
     # Calculate a smart minimum so it doesn't give 1-sentence answers
     min_len = max(30, int(target_length * 0.3))
