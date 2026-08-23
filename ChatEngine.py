@@ -99,6 +99,7 @@ class ChatEngine:
                 self.messages,
                 tokenize=False,
                 add_generation_prompt=True
+                # Note: enable_thinking removed — not supported by Qwen2.5
             )
             model_inputs = self.tokenizer([text], return_tensors="pt")
 

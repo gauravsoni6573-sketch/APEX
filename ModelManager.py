@@ -49,7 +49,7 @@ class ModelManager:
 
     @classmethod
     def analyze_hardware(cls):
-        """Analyze system memory and GPU acceleration capability."""
+        """Analyze system memory and GPU acceleration capability. Returns (total_gb, avail_gb)."""
         if cls._low_spec_mode is not None:
             return
 
@@ -69,8 +69,9 @@ class ModelManager:
         except Exception:
             pass
 
-        # Low spec mode: total RAM <= 10 GB or available RAM <= 3.5 GB without GPU
-        cls._low_spec_mode = (total_ram <= 10.5) or (avail_ram <= 3.5 and not has_gpu)
+        # Low spec mode: total RAM <= 12 GB or available RAM <= 3.5 GB without GPU
+        # (Covers 4 GB, 6 GB, 8 GB RAM laptops — common for students)
+        cls._low_spec_mode = (total_ram <= 12.0) or (avail_ram <= 3.5 and not has_gpu)
         cls._device = "cuda" if has_gpu else "cpu"
         cls._torch_dtype = dtype
 
@@ -95,7 +96,7 @@ class ModelManager:
     def prepare_for_model(cls, target_type: str):
         """
         In low-spec mode, unload conflicting models from memory before loading a new one.
-        target_type: 'chat' (Qwen) or 'seq2seq' (distilBART).
+        target_type: 'chat' (Qwen2.5) or 'seq2seq' (distilBART).
         """
         cls.analyze_hardware()
         if not cls._low_spec_mode:

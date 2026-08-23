@@ -378,7 +378,7 @@ class SplashWindow(tk.Tk):
         steps_data = [
             ("Database",    "Initialising database schema"),
             ("NLP Engine",  "Loading spaCy language model"),
-            ("AI Models",   "Loading Transformers & Chat Engine"),
+            ("AI Models",   "Loading Qwen2.5 & Chat Engine"),
             ("Interface",   "Preparing GUI components"),
         ]
         step_x   = DIV + rp_pad + int((W - DIV - 2*rp_pad) * 0.08)
@@ -710,17 +710,20 @@ class SplashWindow(tk.Tk):
                 from ModelManager import ModelManager
                 _mn = "sshleifer/distilbart-cnn-12-6"
 
-                # If low-spec mode is active, check if cached. Don't force-load full weights into RAM on startup if low RAM!
-                if ModelManager.is_low_spec_mode() and ModelManager.is_huggingface_model_cached(_mn):
-                    print("[SplashScreen] Low-spec mode active -> Model is cached. Skipping eager RAM load to conserve memory.")
+                # ── Low-spec guard: ALWAYS skip eager loading/downloading on low-RAM
+                # systems. The distilbart model is 1.2 GB — attempting to load it with
+                # < 2 GB free RAM guarantees OOM and freezes the splash screen.
+                # It will be loaded on-demand when the user first triggers summarise/quiz.
+                from ModelManager import get_system_ram_gb
+                _, _avail_ram = get_system_ram_gb()
+                _skip_load = ModelManager.is_low_spec_mode() or (_avail_ram < 2.0)
+
+                if _skip_load:
+                    print(f"[SplashScreen] Low-spec / low-RAM mode (avail={_avail_ram:.1f}GB) -> Skipping distilbart eager load. Will load on-demand.")
                 else:
                     tok = AutoTokenizer.from_pretrained(_mn)
                     mod = AutoModelForSeq2SeqLM.from_pretrained(_mn)
-                    if not ModelManager.is_low_spec_mode():
-                        ModelManager.register_model("seq2seq", mod, tok)
-                    else:
-                        # Immediately unload after cache check/download to free RAM for chat
-                        ModelManager.unload_model("seq2seq")
+                    ModelManager.register_model("seq2seq", mod, tok)
             except Exception as e:
                 print(f"[SplashScreen] Note: AI model verification/download skipped ({e}). Will load on-demand.")
             finally:
